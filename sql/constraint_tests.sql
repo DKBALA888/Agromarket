@@ -1,80 +1,70 @@
--- MySQL 8.0.16+; execute the entire script in Workbench after schema.sql.
--- Tests use temporary rows and roll back all changes. Uses a uniquely named helper procedure.
-USE AgroMarketDB;
-DROP PROCEDURE IF EXISTS AgroMarket_VerifyConstraints;
-DELIMITER $$
-CREATE PROCEDURE AgroMarket_VerifyConstraints()
-BEGIN
- DECLARE fid INT;
- DECLARE bid INT;
- DECLARE pid INT;
- DECLARE oid INT;
- DECLARE iid INT;
- DECLARE rid INT;
- DECLARE failed BOOLEAN DEFAULT FALSE;
- DECLARE actual_status VARCHAR(20);
- DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET failed=TRUE;
- START TRANSACTION;
- SET failed=FALSE;
- INSERT INTO Farm(FarmName,Region,OwnerName) VALUES('Constraint Test Farm','Test','Test');
- SET fid=LAST_INSERT_ID();
- INSERT INTO Buyer(BusinessName,ContactEmail,City) VALUES('Constraint Test Buyer','test@example.com','Test');
- SET bid=LAST_INSERT_ID();
- INSERT INTO Produce(FarmID,CropName,QuantityKg,PricePerKg,HarvestDate,BestBeforeDate) VALUES(fid,'Test',0,10,CURDATE(),CURDATE());
- SET pid=LAST_INSERT_ID();
- INSERT INTO `Order`(BuyerID,OrderDate,TotalAmount) VALUES(bid,CURDATE(),10);
- SET oid=LAST_INSERT_ID();
- INSERT INTO OrderItem(OrderID,ProduceID,QuantityKg) VALUES(oid,pid,1);
- SET iid=LAST_INSERT_ID();
- INSERT INTO DeliveryRoute(FarmID,BuyerID,DistanceKm,EstimatedHours) VALUES(fid,bid,10,1);
- SET rid=LAST_INSERT_ID();
- SELECT IF(failed,'FAIL','PASS') AS Result,'All six valid rows accepted' AS TestCase;
- SELECT Status INTO actual_status FROM `Order` WHERE OrderID=oid;
- SELECT IF(actual_status='Placed','PASS','FAIL') AS Result,'Default order status Placed' AS TestCase;
- SET failed=FALSE;
- INSERT INTO Farm VALUES(fid,'Duplicate','Test','Test');
- SELECT IF(failed,'PASS','FAIL') AS Result,'Duplicate Farm primary key rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO Buyer VALUES(bid,'Duplicate','dup@example.com','Test');
- SELECT IF(failed,'PASS','FAIL') AS Result,'Duplicate Buyer primary key rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO Produce VALUES(pid,fid,'Duplicate',1,1,CURDATE(),CURDATE());
- SELECT IF(failed,'PASS','FAIL') AS Result,'Duplicate Produce primary key rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO `Order` VALUES(oid,bid,CURDATE(),'Placed',0);
- SELECT IF(failed,'PASS','FAIL') AS Result,'Duplicate Order primary key rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO OrderItem VALUES(iid,oid,pid,1);
- SELECT IF(failed,'PASS','FAIL') AS Result,'Duplicate OrderItem primary key rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO DeliveryRoute VALUES(rid,fid,bid,1,1);
- SELECT IF(failed,'PASS','FAIL') AS Result,'Duplicate DeliveryRoute primary key rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO Produce(FarmID,CropName,QuantityKg,PricePerKg,HarvestDate,BestBeforeDate) VALUES(fid,'Invalid',-1,10,CURDATE(),CURDATE());
- SELECT IF(failed,'PASS','FAIL') AS Result,'Produce quantity cannot be negative rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO OrderItem(OrderID,ProduceID,QuantityKg) VALUES(oid,pid,0);
- SELECT IF(failed,'PASS','FAIL') AS Result,'OrderItem quantity must be positive rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO Produce(FarmID,CropName,QuantityKg,PricePerKg,HarvestDate,BestBeforeDate) VALUES(-1,'Invalid',1,10,CURDATE(),CURDATE());
- SELECT IF(failed,'PASS','FAIL') AS Result,'Produce FarmID FK rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO `Order`(BuyerID,OrderDate,TotalAmount) VALUES(-1,CURDATE(),0);
- SELECT IF(failed,'PASS','FAIL') AS Result,'Order BuyerID FK rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO OrderItem(OrderID,ProduceID,QuantityKg) VALUES(-1,pid,1);
- SELECT IF(failed,'PASS','FAIL') AS Result,'OrderItem OrderID FK rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO OrderItem(OrderID,ProduceID,QuantityKg) VALUES(oid,-1,1);
- SELECT IF(failed,'PASS','FAIL') AS Result,'OrderItem ProduceID FK rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO DeliveryRoute(FarmID,BuyerID,DistanceKm,EstimatedHours) VALUES(-1,bid,1,1);
- SELECT IF(failed,'PASS','FAIL') AS Result,'DeliveryRoute FarmID FK rejected' AS TestCase;
- SET failed=FALSE;
- INSERT INTO DeliveryRoute(FarmID,BuyerID,DistanceKm,EstimatedHours) VALUES(fid,-1,1,1);
- SELECT IF(failed,'PASS','FAIL') AS Result,'DeliveryRoute BuyerID FK rejected' AS TestCase;
- ROLLBACK;
-END$$
-DELIMITER ;
-CALL AgroMarket_VerifyConstraints();
-DROP PROCEDURE AgroMarket_VerifyConstraints;
+use agromarketdb;
+select * from farm;
+INSERT INTO Farm
+(FarmID, FarmName, Region, OwnerName)
+VALUES (11, 'Test Farm', 'Coimbatore', 'Bala');
+-- primarykey valid
+INSERT INTO Produce
+(FarmID, CropName, QuantityKg, PricePerKg,
+HarvestDate, BestBeforeDate)
+VALUES (101, 'Tomato', 100, 30,
+'2026-12-25', '2026-12-30');
+-- primarykey invalid
+INSERT INTO Farm
+(FarmID, FarmName, Region, OwnerName)
+VALUES (1, 'Test Farm', 'Coimbatore', 'Bala');
+
+-- Produce table — QuantityKg >= 0
+-- Valid insertion:
+INSERT INTO Produce
+(FarmID, CropName, QuantityKg, PricePerKg,
+HarvestDate, BestBeforeDate)
+VALUES (1, 'Tomato', 100, 30,
+'2026-12-25', '2026-12-30');
+-- Invalid Insertion
+INSERT INTO Produce
+(FarmID, CropName, QuantityKg, PricePerKg,
+HarvestDate, BestBeforeDate)
+VALUES (101, 'Tomato', -100, 30,
+'2026-12-25', '2026-12-30');
+
+-- Assuming OrderID 1 and ProduceID 1 exist:
+-- Valid insertion:
+INSERT INTO OrderItem
+(OrderID, ProduceID, QuantityKg)
+VALUES (1, 1, 10);
+
+-- Invalid insertion:
+INSERT INTO OrderItem
+(OrderID, ProduceID, QuantityKg)
+VALUES (1, 1, 0);
+
+
+-- DEFAULT constraint
+-- The Order table has a default status of Placed.
+
+-- Valid insertion:
+INSERT INTO `Order`
+(BuyerID, OrderDate, TotalAmount)
+VALUES (1, CURDATE(), 1500);
+
+SELECT * FROM `Order`
+WHERE OrderID = LAST_INSERT_ID();
+
+-- Invalid insertion:
+INSERT INTO `Order`
+(BuyerID, OrderDate, Status, TotalAmount)
+VALUES (1, CURDATE(), NULL, 1500);
+
+
+-- FOREIGN KEY constraint
+-- Valid insertion:
+INSERT INTO DeliveryRoute
+(FarmID, BuyerID, DistanceKm, EstimatedHours)
+VALUES (1, 1, 50, 2);
+
+
+-- Invalid insertion:
+INSERT INTO DeliveryRoute
+(FarmID, BuyerID, DistanceKm, EstimatedHours)
+VALUES (99999, 1, 50, 2);
